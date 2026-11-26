@@ -143,6 +143,26 @@ function isHome(m, url) {
   return isNtpUrl(url) || m.home.includes(url) || (!m.settled && INTERNAL_RE.test(url));
 }
 
+// The pinned New Tabs of a window. With pinned tabs shared between windows,
+// the browser adds the other windows' pinned New Tab to a window a moment
+// after a new window opens, or after one is pinned elsewhere: wait for it
+// rather than pinning a second one, which the browser would then copy into
+// every window.
+async function pinnedNtps(windowId) {
+  const query = async () =>
+    (await chrome.tabs.query({ windowId, pinned: true })).filter((t) => isNtpUrl(tabUrl(t)));
+  const ntps = await query();
+  if (ntps.length || !Object.keys(managed).some((w) => +w !== windowId)) return ntps;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  return query();
+}
+
+// Where and when the last managed tab was unpinned: unpinning a tab unpins
+// its copies in the other windows too (shared pinned tabs).
+let lastUnpin = null;
+const unpinnedElsewhere = (windowId) =>
+  !!lastUnpin && lastUnpin.windowId !== windowId && Date.now() - lastUnpin.time < 1000;
+
 // Make sure the window has a live managed tab; adopt a pinned New Tab if
 // one is already there, otherwise create one in the background.
 async function ensure(windowId) {
@@ -157,8 +177,7 @@ async function ensure(windowId) {
     return;
   }
 
-  const pinned = await chrome.tabs.query({ windowId, pinned: true });
-  const ntps = pinned.filter((t) => isNtpUrl(tabUrl(t)));
+  const ntps = await pinnedNtps(windowId);
   if (ntps.length) {
     await adopt(ntps[0]);
     // Extra pinned New Tabs are duplicates (e.g. after a crash restore).
@@ -211,24 +230,19 @@ async function onNewTab(tab) {
     return;
   }
 
-  // First New Tab of a window. With pinned tabs shared between windows, the
-  // browser is about to add the other windows' pinned New Tab here: wait
-  // for it and show it, rather than pinning a second one, which the browser
-  // would then copy into every window.
-  if (Object.keys(managed).length) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const [shared] = (await chrome.tabs.query({ windowId: tab.windowId, pinned: true })).filter((t) => isNtpUrl(tabUrl(t)));
-    if (shared) {
-      await adopt(shared);
-      await save();
-      await chrome.tabs.update(shared.id, { active: true }).catch(() => {});
-      await chrome.tabs.remove(tab.id).catch(() => {});
-      return;
-    }
+  // First New Tab of a window: show the pinned New Tab the browser brings
+  // from the other windows (see pinnedNtps)…
+  const [shared] = await pinnedNtps(tab.windowId);
+  if (shared) {
+    await adopt(shared);
+    await save();
+    await chrome.tabs.update(shared.id, { active: true }).catch(() => {});
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    return;
   }
 
-  // Otherwise replace it with a pinned page of our own (created first, so
-  // the window never runs out of tabs).
+  // …or replace it with a pinned page of our own (created first, so the
+  // window never runs out of tabs).
   const pinned = await chrome.tabs.create({ windowId: tab.windowId, url: OWN_URL, pinned: true, active: true });
   manage(pinned);
   await save();
@@ -239,6 +253,7 @@ async function onNewTab(tab) {
 async function release(tab) {
   delete managed[tab.windowId];
   await save();
+  lastUnpin = { windowId: tab.windowId, time: Date.now() };
   await chrome.tabs.update(tab.id, { pinned: false });
   await chrome.tabs.move(tab.id, { index: -1 });
   await ensure(tab.windowId);
@@ -274,8 +289,19 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) =>
     if (!m) return;
 
     if (change.pinned === false) {
-      // Unpinned by hand: let it go and pin a new one.
       delete managed[tab.windowId];
+      if (unpinnedElsewhere(tab.windowId) && isHome(m, tab.url)) {
+        // A copy of the pinned tab unpinned (or released) in another window:
+        // the window gets the new pinned tab, the copy goes.
+        await ensure(tab.windowId);
+        const replacement = managed[tab.windowId];
+        const { active } = await chrome.tabs.get(tab.id).catch(() => ({}));
+        if (active && replacement) await chrome.tabs.update(replacement.tabId, { active: true }).catch(() => {});
+        if (replacement) await chrome.tabs.remove(tab.id).catch(() => {});
+        return;
+      }
+      // Unpinned by hand: let it go and pin a new one.
+      lastUnpin = { windowId: tab.windowId, time: Date.now() };
       await ensure(tab.windowId);
       return;
     }

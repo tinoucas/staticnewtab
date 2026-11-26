@@ -40,9 +40,11 @@
 - Helium shares pinned tabs between windows (profile pref `pinned_tabs`):
   pinning a tab copies it into every window, unpinning one copy unpins them
   all, and closing a copy that is still pinned makes the browser open it
-  again. So a new window adopts the copy the browser brings instead of
-  pinning its own, and closing duplicate pinned New Tabs stops if they keep
-  coming back.
+  again. So background.js waits a moment for the browser's copy before
+  pinning a New Tab in a window (new window, after an unpin elsewhere);
+  when the pinned tab is unpinned or released in one window, the copies
+  unpinned with it in the other windows are closed; and closing duplicate
+  pinned New Tabs stops if they keep coming back.
 - Helium reports Picture-in-Picture windows (Google Meet's mini player…) as
   type "normal": background.js recognises them (one tab with no URL, or
   about:blank with an opener) and never gives them a pinned tab; a tab the
