@@ -37,10 +37,19 @@
     via importScripts)
 - `defaults/settings.json` holds the user's personal settings: it is
   git-ignored and the repo is public, so never commit it.
+- Helium shares pinned tabs between windows (profile pref `pinned_tabs`):
+  pinning a tab copies it into every window, unpinning one copy unpins them
+  all, and closing a copy that is still pinned makes the browser open it
+  again. So a new window adopts the copy the browser brings instead of
+  pinning its own, and closing duplicate pinned New Tabs stops if they keep
+  coming back.
 - Helium reports Picture-in-Picture windows (Google Meet's mini player…) as
-  type "normal": background.js recognises them (one tab with no URL at all)
-  and never gives them a pinned tab; a tab the browser puts in another window
-  than asked is removed, and duplicate pinned New Tabs are closed.
+  type "normal": background.js recognises them (one tab with no URL, or
+  about:blank with an opener) and never gives them a pinned tab; a tab the
+  browser puts in another window than asked is unpinned, then closed.
+- Reproduce Picture-in-Picture in tests with
+  `documentPictureInPicture.requestWindow()` after a click, in Helium itself
+  (`/opt/helium-browser-bin/helium`, headless works).
 - The pinned tab is `chrome-extension://<id>/newtab.html` (opened directly,
   not through `chrome://newtab`) so the page can take the keyboard focus.
 - Open pages from the page with `openUrl()` (newtab.js, chrome.tabs.create),

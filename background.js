@@ -67,10 +67,33 @@ const exists = (promise) => promise.then(() => true, () => false);
 // extra pinned tabs there.
 const tabless = new Set();
 
-// A Picture-in-Picture window's only tab has no address at all, not even
-// the New Tab page a real new window starts with.
-const looksLikePictureInPicture = (win) =>
-  win.tabs?.length === 1 && !win.tabs[0].url && !win.tabs[0].pendingUrl && win.tabs[0].status === 'complete';
+// A Picture-in-Picture window's only tab has no address, or about:blank
+// (recent versions) with the tab that opened it as opener; a real new window
+// starts with the New Tab page.
+const looksLikePictureInPicture = (win) => {
+  const tab = win.tabs?.length === 1 && win.tabs[0];
+  if (!tab || tab.pendingUrl) return false;
+  return !tab.url || (tab.url === 'about:blank' && tab.openerTabId != null);
+};
+
+// Helium shares pinned tabs between windows: pinning a tab adds it to the
+// profile's list of pinned tabs, which every window shows; a copy closed
+// while still on that list is opened again. Unpinning a tab takes it off the
+// list, in every window.
+//
+// Close pinned New Tabs that duplicate the managed one, unless they keep
+// coming back: a tab the browser reopens as soon as it is closed made pinned
+// tabs appear and disappear endlessly. An extra pinned tab is better.
+const recentCloses = new Map(); // windowId -> times pinned tabs were closed
+async function closeDuplicateTabs(windowId, ids) {
+  if (!ids.length) return;
+  const now = Date.now();
+  const times = (recentCloses.get(windowId) || []).filter((t) => now - t < 10000);
+  recentCloses.set(windowId, times);
+  if (times.length >= 5) return;
+  times.push(now);
+  await chrome.tabs.remove(ids).catch(() => {});
+}
 
 async function isNormalWindow(windowId) {
   if (tabless.has(windowId)) return false;
@@ -90,8 +113,7 @@ async function isNormalWindow(windowId) {
 // Close pinned New Tabs other than the managed one (duplicates).
 async function closeDuplicates(windowId, keepId) {
   const pinned = await chrome.tabs.query({ windowId, pinned: true });
-  const extra = pinned.filter((t) => t.id !== keepId && isNtpUrl(tabUrl(t))).map((t) => t.id);
-  if (extra.length) await chrome.tabs.remove(extra).catch(() => {});
+  await closeDuplicateTabs(windowId, pinned.filter((t) => t.id !== keepId && isNtpUrl(tabUrl(t))).map((t) => t.id));
 }
 
 function entryFor(tab) {
@@ -140,13 +162,14 @@ async function ensure(windowId) {
   if (ntps.length) {
     await adopt(ntps[0]);
     // Extra pinned New Tabs are duplicates (e.g. after a crash restore).
-    const extra = ntps.slice(1).map((t) => t.id);
-    if (extra.length) await chrome.tabs.remove(extra).catch(() => {});
+    await closeDuplicateTabs(windowId, ntps.slice(1).map((t) => t.id));
   } else {
     const tab = await chrome.tabs.create({ windowId, url: OWN_URL, pinned: true, active: false });
     if (tab.windowId !== windowId) {
-      // The browser put it elsewhere: this window can't hold tabs.
+      // The browser put it elsewhere: this window can't hold tabs. Unpin
+      // the tab before closing it, or the browser opens it again.
       tabless.add(windowId);
+      await chrome.tabs.update(tab.id, { pinned: false }).catch(() => {});
       await chrome.tabs.remove(tab.id).catch(() => {});
       await save();
       return;
@@ -173,7 +196,7 @@ async function onNewTab(tab) {
 
   if (tab.pinned) {
     // A restored pinned New Tab: adopt it, or drop it if we already have one.
-    if (oldTab) await chrome.tabs.remove(tab.id).catch(() => {});
+    if (oldTab) await closeDuplicateTabs(tab.windowId, [tab.id]);
     else {
       await adopt(tab);
       await save();
@@ -188,8 +211,24 @@ async function onNewTab(tab) {
     return;
   }
 
-  // First New Tab of a window: replace it with a pinned page of our own
-  // (created first, so the window never runs out of tabs).
+  // First New Tab of a window. With pinned tabs shared between windows, the
+  // browser is about to add the other windows' pinned New Tab here: wait
+  // for it and show it, rather than pinning a second one, which the browser
+  // would then copy into every window.
+  if (Object.keys(managed).length) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const [shared] = (await chrome.tabs.query({ windowId: tab.windowId, pinned: true })).filter((t) => isNtpUrl(tabUrl(t)));
+    if (shared) {
+      await adopt(shared);
+      await save();
+      await chrome.tabs.update(shared.id, { active: true }).catch(() => {});
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      return;
+    }
+  }
+
+  // Otherwise replace it with a pinned page of our own (created first, so
+  // the window never runs out of tabs).
   const pinned = await chrome.tabs.create({ windowId: tab.windowId, url: OWN_URL, pinned: true, active: true });
   manage(pinned);
   await save();
@@ -287,6 +326,7 @@ chrome.windows.onCreated.addListener(
 chrome.windows.onRemoved.addListener((windowId) =>
   run('window removed', async () => {
     tabless.delete(windowId);
+    recentCloses.delete(windowId);
     if (!managed[windowId]) return;
     delete managed[windowId];
     await save();
