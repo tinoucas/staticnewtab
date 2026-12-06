@@ -69,8 +69,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // the browser's address bar ("Sec-Fetch-Site: none", SameSite=Strict cookies
 // included, so you stay signed in). Navigating this tab itself, by a link or
 // chrome.tabs.update, is sent as a cross-site request without those cookies.
-function openUrl(url, { background = false } = {}) {
-  return chrome.tabs.create({ url, active: !background });
+// This tab is given as the opener, so closing the new tab comes back here
+// rather than to the tab you were on before the New Tab page.
+const thisTab = chrome.tabs.getCurrent();
+async function openUrl(url, { background = false } = {}) {
+  const opener = await thisTab;
+  return chrome.tabs.create({ url, active: !background, ...(opener ? { openerTabId: opener.id } : {}) });
 }
 
 function normalizeUrl(input) {

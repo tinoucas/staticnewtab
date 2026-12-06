@@ -50,7 +50,7 @@
     if (incognito.length) await B().openWindow(incognito.map((n) => n.url), { incognito: true });
     if (!normal.length) return;
     if (where === 'window') await B().openWindow(normal.map((n) => n.url));
-    else for (const n of normal) await chrome.tabs.create({ url: n.url, active: false });
+    else for (const n of normal) await openUrl(n.url, { background: true });
   }
 
   async function openHere(node) {
@@ -225,7 +225,7 @@
       ['Add page…', () => add('page', parentId, index), !parentId],
       ['Add folder…', () => add('folder', parentId, index), !parentId],
       sep,
-      ['Bookmark manager', () => chrome.tabs.create({ url: 'chrome://bookmarks/' })],
+      ['Bookmark manager', () => openUrl('chrome://bookmarks/')],
       ['Hide bookmarks bar', () => chrome.storage.local.set({ showBookmarks: false })]
     );
     return items;

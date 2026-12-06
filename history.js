@@ -65,7 +65,7 @@
         icon: 'history',
         title: 'Show full history',
         meta: isMac ? '⌘Y' : 'Ctrl+H',
-        run: () => chrome.tabs.create({ url: 'chrome://history/' }),
+        run: () => openUrl('chrome://history/'),
       },
     ];
   }
