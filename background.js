@@ -58,8 +58,6 @@ function run(label, fn) {
   return chain;
 }
 
-const exists = (promise) => promise.then(() => true, () => false);
-
 // Windows that can't hold our pinned tab. Helium reports a
 // Picture-in-Picture window (Google Meet's mini player when you leave its
 // tab, video players…) as a "normal" window; asked to put a tab in it, the
@@ -137,6 +135,7 @@ function manage(tab) {
 async function adopt(tab) {
   manage(tab);
   if (!isOwnPage(tabUrl(tab))) await chrome.tabs.update(tab.id, { url: OWN_URL }).catch(() => {});
+  else await wake(tab);
 }
 
 function isHome(m, url) {
@@ -163,11 +162,22 @@ let lastUnpin = null;
 const unpinnedElsewhere = (windowId) =>
   !!lastUnpin && lastUnpin.windowId !== windowId && Date.now() - lastUnpin.time < 1000;
 
+// Helium's persistent pins: closing a pinned tab doesn't remove it, it
+// hibernates it (the page is discarded, the tab stays with a grayed-out
+// icon), and a window left with only hibernated pins closes. Load the page
+// again in the background, as when the pinned tab is closed while shown, so
+// the window keeps a live tab.
+async function wake(tab) {
+  if (tab?.discarded) await chrome.tabs.reload(tab.id).catch(() => {});
+}
+
 // Make sure the window has a live managed tab; adopt a pinned New Tab if
 // one is already there, otherwise create one in the background.
 async function ensure(windowId) {
   const m = managed[windowId];
-  if (m && (await exists(chrome.tabs.get(m.tabId)))) {
+  const current = m && (await chrome.tabs.get(m.tabId).catch(() => null));
+  if (current) {
+    await wake(current);
     await closeDuplicates(windowId, m.tabId);
     return;
   }
@@ -306,6 +316,8 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) =>
       return;
     }
 
+    if (change.discarded) return wake(tab);
+
     if (change.url) {
       if (!isHome(m, change.url)) return release(tab);
       if (!m.home.includes(change.url)) m.home.push(change.url);
@@ -324,6 +336,17 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) =>
     delete managed[windowId];
     if (isWindowClosing) await save();
     else await ensure(windowId); // closed by hand: bring it back
+  })
+);
+
+// Discarding a tab (Helium hibernating a closed pin) gives it a new id.
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) =>
+  run('tab replaced', async () => {
+    const m = Object.values(managed).find((e) => e.tabId === removedTabId);
+    if (!m) return;
+    m.tabId = addedTabId;
+    await save();
+    await wake(await chrome.tabs.get(addedTabId).catch(() => null));
   })
 );
 

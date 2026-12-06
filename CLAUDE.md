@@ -45,6 +45,11 @@
   when the pinned tab is unpinned or released in one window, the copies
   unpinned with it in the other windows are closed; and closing duplicate
   pinned New Tabs stops if they keep coming back.
+- Helium's persistent pins: closing a pinned tab hibernates it (the page
+  is discarded, the tab stays with a grayed-out icon; the discard gives it a
+  new id, `chrome.tabs.onReplaced`), and a window left with only hibernated
+  pins closes. background.js reloads the pinned New Tab in the background
+  when that happens. Simulate it in tests with `chrome.tabs.discard`.
 - Helium reports Picture-in-Picture windows (Google Meet's mini player…) as
   type "normal": background.js recognises them (one tab with no URL, or
   about:blank with an opener) and never gives them a pinned tab; a tab the
