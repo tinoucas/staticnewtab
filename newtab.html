@@ -17,6 +17,7 @@
   </nav>
 
   <main>
+    <div id="clock" hidden></div>
     <div id="omnibox">
       <div class="ob-row">
         <form class="ob-field" id="ob-form" role="search" autocomplete="off">
@@ -46,6 +47,7 @@
       <button type="button" id="toggle-bookmarks">Hide bookmarks</button>
       <button type="button" id="open-wallpaper">Wallpaper…</button>
       <button type="button" id="open-search-engine">Search engine…</button>
+      <button type="button" id="open-clock">Clock…</button>
       <button type="button" id="open-icons">Missing icons…</button>
     </div>
     <button type="button" id="toggle-edit" title="Edit shortcuts" aria-pressed="false">Edit</button>
@@ -118,6 +120,23 @@
     </form>
   </dialog>
 
+  <dialog id="clock-dialog">
+    <form method="dialog">
+      <h2>Clock</h2>
+      <label class="check"><input type="checkbox" id="clock-show"> Show the time above the address bar</label>
+      <label>Format
+        <select id="clock-format">
+          <option value="24">24-hour (15:30)</option>
+          <option value="12">12-hour (3:30 PM)</option>
+        </select>
+      </label>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="wp-dialog">
     <form method="dialog">
       <h2>Wallpaper</h2>
@@ -159,6 +178,7 @@
   <script src="site-search.js"></script>
   <script src="omnibox.js"></script>
   <script src="wallpaper.js"></script>
+  <script src="clock.js"></script>
   <script src="image-search.js"></script>
   <script src="image-drop.js"></script>
 </body>

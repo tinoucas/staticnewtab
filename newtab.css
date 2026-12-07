@@ -613,3 +613,32 @@ body.has-wallpaper.editing footer button { opacity: 1; }
   font-size: 11px;
   line-height: 16px;
 }
+
+/* Clock above the address bar */
+#clock {
+  margin-bottom: 20px;
+  font-size: 72px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+#clock[hidden] { display: none; }
+#clock .clock-ampm { margin-left: 0.12em; font-size: 0.35em; font-weight: 400; letter-spacing: 0; }
+body.has-wallpaper #clock { color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 0.6); }
+
+#clock-dialog label.check { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 14px; }
+#clock-dialog label.check input { display: inline; width: auto; margin: 0; accent-color: var(--accent); }
+#clock-dialog select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tile);
+}
+#clock-dialog select:disabled { opacity: 0.5; }

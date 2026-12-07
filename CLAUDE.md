@@ -27,6 +27,8 @@
     /apple-touch-icon.png (use `Favicons.set(img, url)`); with the optional
     all-sites permission (Edit → Missing icons…), the icon the site's page
     declares, saved in chrome.storage.local "siteIcons"
+  - `clock.js`: optional clock (hours:minutes) above the address bar,
+    12- or 24-hour (Edit → Clock…), stored in chrome.storage.local "clock"
   - `wallpaper.js`: background image, stored in IndexedDB (drop an image on the
     wallpaper dialog; dropped on the page, an image starts a search by image)
   - `image-drop.js` / `image-search.js`: search by image. Google Lens, or
