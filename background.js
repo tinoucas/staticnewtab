@@ -259,6 +259,29 @@ async function onNewTab(tab) {
   await chrome.tabs.remove(tab.id).catch(() => {});
 }
 
+// A regular tab went to the New Tab page: the "Back" button of an error page
+// shown in a tab with nothing to go back to (e.g. "This site doesn't support
+// a secure connection") loads the New Tab page in it, and going back from a
+// page opened in the pinned tab returns to it. Show the pinned New Tab
+// instead, as for "+".
+async function onNavigatedToNewTab(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && !tab.pinned) await onNewTab(tab);
+}
+
+// Surfshark (5.6) wakes its proxy up after a failed connection, when no
+// open page can do it, by loading https://ext.surfshark.com/…?shark_bite=…
+// in a pinned background tab that it closes once loaded. Helium opens a
+// closed pinned tab again (shared and persistent pins), so that tab stayed.
+// Unpin it, so that closing it closes it, and close what's left of it (its
+// copies in other windows, or the tab itself when it came back already).
+const SHARK_BITE_RE = /^https:\/\/ext\.surfshark\.com\/[^#]*[?&]shark_bite=/;
+async function unpinSharkBite(tab) {
+  if (!tab.pinned || !SHARK_BITE_RE.test(tabUrl(tab))) return;
+  await chrome.tabs.update(tab.id, { pinned: false }).catch(() => {});
+  setTimeout(() => chrome.tabs.remove(tab.id).catch(() => {}), 5000);
+}
+
 // The managed tab left the New Tab page: release it as a regular tab.
 async function release(tab) {
   delete managed[tab.windowId];
@@ -282,6 +305,8 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
+  // Not queued: it must be unpinned before Surfshark closes it.
+  unpinSharkBite(tab);
   // A tab the pinned page opened itself (e.g. search by image, a form posted
   // to a new tab): the browser puts it next to its opener; move it to the
   // end, where everything opened from the pinned tab goes.
@@ -293,10 +318,14 @@ chrome.tabs.onCreated.addListener((tab) => {
   run('tab created', () => onNewTab(tab));
 });
 
-chrome.tabs.onUpdated.addListener((tabId, change, tab) =>
-  run('tab updated', async () => {
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url || change.pinned) unpinSharkBite(tab);
+  return run('tab updated', async () => {
     const m = entryFor(tab);
-    if (!m) return;
+    if (!m) {
+      if (change.url && !tab.pinned && isNtpUrl(change.url)) await onNavigatedToNewTab(tabId);
+      return;
+    }
 
     if (change.pinned === false) {
       delete managed[tab.windowId];
@@ -327,8 +356,8 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) =>
       if (isHome(m, tab.url) && !m.home.includes(tab.url)) m.home.push(tab.url);
     }
     await save();
-  })
-);
+  });
+});
 
 chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) =>
   run('tab removed', async () => {

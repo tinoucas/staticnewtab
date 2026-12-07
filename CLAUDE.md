@@ -54,6 +54,10 @@
   type "normal": background.js recognises them (one tab with no URL, or
   about:blank with an opener) and never gives them a pinned tab; a tab the
   browser puts in another window than asked is unpinned, then closed.
+- Surfshark's extension opens a pinned background tab
+  (`ext.surfshark.com/…?shark_bite=…`) after a failed connection, then closes
+  it; Helium brings closed pinned tabs back, so background.js unpins it at
+  once and closes any leftover copy.
 - Reproduce Picture-in-Picture in tests with
   `documentPictureInPicture.requestWindow()` after a click, in Helium itself
   (`/opt/helium-browser-bin/helium`, headless works).
