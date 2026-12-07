@@ -39,8 +39,13 @@ else on the page goes into it too.
   API, which can take several seconds (Helium doesn't let extensions read
   which engine you picked).
 - Alt+Enter, Ctrl/Cmd-click or middle-click opens in a new tab.
-- Esc steps back: to what you typed, then closes the list, then clears the
-  field.
+- **×** at the end of the field (shown once something is typed or pasted)
+  clears it. **Ctrl+U** deletes from the cursor back to the start, as in a
+  terminal (Ctrl+Z brings it back).
+- **Esc** first drops the completion and closes the list; then it leaves the
+  page like Ctrl+W, back to the tab you used last in this window (the
+  field is emptied for next time). Esc anywhere else on the page does the
+  same, unless a menu, a dialog or edit mode is open (Esc closes those).
 - **Tab to search a site:** type a domain (`amazon.fr`, `x.com`,
   `aliexpress.com`…), or let it autocomplete, then press **Tab**. The domain
   becomes a chip and what you type next is searched on that site. Sub-sites
@@ -48,8 +53,7 @@ else on the page goes into it too.
   `maps` completes to `maps.google.com`, so `maps` Tab searches Google Maps
   (the same for Translate, News, Drive, Scholar…). The first
   suggestion shows **Tab · Search Amazon.fr** when the site's search is known.
-  **Backspace** at the start of the field (or Esc on an empty field) removes the
-  chip. Enter with nothing typed opens the site's home page.
+  **Backspace** at the start of the field removes the chip. Enter with nothing typed opens the site's home page.
 
   How each site is searched:
   1. A built-in list of about 9,000 sites (`data/site-search.json`), made from

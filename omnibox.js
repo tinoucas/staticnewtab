@@ -11,6 +11,10 @@
 // - Tab after a domain ("amazon.fr", typed or completed) searches that site:
 //   the domain becomes a chip, what follows is searched there, Backspace at
 //   the start removes the chip. How each site is searched: site-search.js.
+// - × at the end of the field (shown once something is typed) clears it;
+//   Ctrl+U deletes from the cursor back to the start, as in a terminal.
+// - Escape closes the suggestions, then leaves the page like Ctrl+W
+//   (see leaveTab() in newtab.js), with the field emptied for next time.
 
 (() => {
   const input = document.getElementById('ob-input');
@@ -45,6 +49,7 @@
   const DAY = 24 * 3600 * 1000;
 
   const chip = document.getElementById('ob-chip');
+  const clearBtn = document.getElementById('ob-clear');
   let site = null;        // search mode: { host, info: { name, template } | null, pending }
 
   let typed = '';         // what the user typed (without the inline completion)
@@ -538,8 +543,34 @@
     }
   }
 
+  // Ctrl+U: delete from the cursor (or the end of the selection, so a
+  // completion goes too) back to the start. Through execCommand so that
+  // Ctrl+Z brings it back; the "input" event updates the suggestions.
+  function deleteToStart() {
+    const end = input.selectionEnd;
+    if (!end) return;
+    input.setSelectionRange(0, end);
+    if (!document.execCommand('delete')) {
+      input.setRangeText('', 0, end, 'start');
+      input.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }));
+    }
+  }
+
+  clearBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus in the field
+  clearBtn.addEventListener('click', () => {
+    input.value = typed = '';
+    inlineHost = null;
+    close();
+    input.focus({ preventScroll: true });
+  });
+
   input.addEventListener('keydown', (e) => {
     const open = !list.hidden;
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'u') {
+      e.preventDefault(); // not View Source
+      deleteToStart();
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown':
       case 'ArrowUp':
@@ -554,17 +585,18 @@
           { newTab: e.altKey || e.metaKey || e.ctrlKey });
         break;
       case 'Escape':
-        e.stopPropagation();
-        if (selected > 0) select(0);
-        else if (hasInline()) {
-          input.value = typed;
+        if (e.isComposing) return;
+        if (hasInline() || open) {
+          // First, just dismiss the completion and the suggestions.
+          e.stopPropagation();
+          if (hasInline()) input.value = typed;
           inlineHost = null;
           close();
-        } else if (open) close();
-        else if (input.value) {
+        } else {
+          // Then leave the page (handled in newtab.js); start afresh next time.
           input.value = typed = '';
-          close();
-        } else if (site) exitSite();
+          if (site) exitSite();
+        }
         break;
       case 'Tab': {
         // Tab after a domain: search that site.

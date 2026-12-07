@@ -72,6 +72,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // This tab is given as the opener, so closing the new tab comes back here
 // rather than to the tab you were on before the New Tab page.
 const thisTab = chrome.tabs.getCurrent();
+
+// Switch to the tab used most recently before this one, in this window
+// (what Ctrl+W on the New Tab page leads to). This tab is kept as it is.
+async function leaveTab() {
+  const me = await thisTab;
+  if (!me) return;
+  const others = (await chrome.tabs.query({ windowId: me.windowId })).filter((t) => t.id !== me.id);
+  if (!others.length) return;
+  const last = others.reduce((a, b) => ((b.lastAccessed || 0) > (a.lastAccessed || 0) ? b : a));
+  await chrome.tabs.update(last.id, { active: true });
+}
 async function openUrl(url, { background = false } = {}) {
   const opener = await thisTab;
   return chrome.tabs.create({ url, active: !background, ...(opener ? { openerTabId: opener.id } : {}) });
@@ -214,7 +225,20 @@ deleteBtn.addEventListener('click', () => {
 toggleEdit.addEventListener('click', () => setEditing(!editing));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && editing && !dialog.open) setEditing(false);
+  if (e.key === 'Escape' && editing && !dialog.open) {
+    e.preventDefault();
+    setEditing(false);
+  }
+});
+
+// Escape leaves the page, like Ctrl+W: back to the tab used last in this
+// window. Registered on window, so the menus, dialogs, edit mode and the
+// address bar handle their own Escape first (they stop or prevent it).
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (document.querySelector('dialog[open], .bm-context, .bm-menu')) return;
+  e.preventDefault();
+  leaveTab().catch(console.error);
 });
 
 grid.addEventListener('click', (e) => {
