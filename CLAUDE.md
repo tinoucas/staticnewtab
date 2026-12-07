@@ -2,6 +2,10 @@
 
 - Commit and push directly to `main`. No feature branches or pull requests
   needed.
+- Bump `"version"` in `manifest.json` in the same commit as any change you
+  can see or use in the extension: the minor number for a new feature
+  (1.8.0 → 1.9.0), the patch number for a fix or tweak (1.8.0 → 1.8.1).
+  Changes only to docs, tools or data builds don't need a bump.
 - This is an unpacked Chromium MV3 extension (Helium is the target browser).
   There is no build step; these files are loaded as-is:
   - `manifest.json`
