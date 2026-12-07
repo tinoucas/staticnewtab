@@ -74,4 +74,5 @@
   Helium itself (`executablePath: '/opt/helium-browser-bin/helium'`, headless
   works) with `chromium.launchPersistentContext`, loading the extension with
   `--disable-extensions-except` / `--load-extension`, and drive tabs through
-  the service worker (`chrome.tabs.*`). Keep test scripts out of the repo.
+  the service worker (`chrome.tabs.*`). Keep test scripts out of the repo;
+  `~/hacks/playwright/staticnewtab-smoke.mjs` is a working example.
