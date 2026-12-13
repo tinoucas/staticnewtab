@@ -416,6 +416,7 @@ body.has-wallpaper.editing footer button { opacity: 1; }
 }
 .ob-row { display: flex; align-items: center; gap: 8px; }
 .ob-field {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -444,6 +445,22 @@ body.has-wallpaper.editing footer button { opacity: 1; }
 }
 #ob-input::placeholder { color: var(--muted); }
 #ob-input::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+/* The inline completion and "select all" on focus, drawn behind the field
+   rather than selected (see omnibox.js). */
+#ob-input { position: relative; z-index: 1; }
+#ob-soft {
+  position: absolute;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+  font: inherit;
+  font-size: 16px;
+  color: var(--fg);
+}
+#ob-soft > span { display: inline-block; }
+#ob-soft mark { color: inherit; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+#ob-soft mark.ob-soft-all { color: transparent; }
+.ob-soft-pad { visibility: hidden; }
 /* × at the end of the field, shown once something is typed. */
 .ob-clear {
   flex: none;

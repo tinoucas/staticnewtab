@@ -1,8 +1,14 @@
 // Static New Tab — address bar.
 //
-// - Domains complete inline first: "gma" → "gma|il.com" (the completion is
-//   selected, so typing on replaces it). Domains are ranked from your
+// - Domains complete inline first: "gma" → "gma|il.com" (the completion
+//   looks selected, so typing on replaces it). Domains are ranked from your
 //   history (typed visits count most), bookmarks and shortcuts.
+// - The page never selects text in the field itself: on Linux every
+//   selection becomes the middle-click (PRIMARY) clipboard, so a completion
+//   or a select-all on focus would replace what you had selected elsewhere.
+//   The completion is drawn behind the field (#ob-soft) and only becomes
+//   text once accepted; "select all" on focus is drawn the same way and
+//   acts like a selection (typing, Backspace, Ctrl+C/X/V replace it).
 // - Below, suggestions: what Enter does, a web search, matching bookmarks
 //   and history pages. ↑/↓ or the mouse pick one.
 // - × on a history suggestion deletes that page from the browser history;
@@ -54,6 +60,9 @@
 
   let typed = '';         // what the user typed (without the inline completion)
   let inlineHost = null;  // { host, entry } completing the typed text
+  let ghost = '';         // the completion's rest, drawn after the typed text
+  let softAll = false;    // the whole field drawn as selected (not a real selection)
+  let bulk = false;       // ignore "input" events (Ctrl+U deletes char by char)
   let rows = [];
   let selected = 0;
   let seq = 0;
@@ -406,6 +415,7 @@
   }
 
   function close() {
+    paintSoft();
     list.hidden = true;
     list.replaceChildren();
     box.classList.remove('open');
@@ -414,10 +424,101 @@
   }
 
   // -------------------------------------------------------------------------
+  // Drawn selections (see the top): #ob-soft sits behind the field, which has
+  // no background, with the same font and scroll position.
+
+  const soft = document.createElement('span');
+  soft.id = 'ob-soft';
+  soft.setAttribute('aria-hidden', 'true');
+  input.before(soft);
+
+  function paintSoft() {
+    if (ghost && (input.value !== typed || site)) ghost = '';
+    if (softAll && !input.value) softAll = false;
+    const shown = document.activeElement === input && (ghost || softAll);
+    soft.hidden = !shown;
+    if (!shown) return soft.replaceChildren();
+    const cs = getComputedStyle(input);
+    const pl = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
+    const pr = parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth);
+    Object.assign(soft.style, {
+      left: `${input.offsetLeft + pl}px`,
+      top: `${input.offsetTop}px`,
+      width: `${Math.max(0, input.offsetWidth - pl - pr)}px`,
+      height: `${input.offsetHeight}px`,
+      lineHeight: `${input.offsetHeight}px`,
+    });
+    const inner = document.createElement('span');
+    inner.style.transform = `translateX(${-input.scrollLeft}px)`;
+    const pad = document.createElement('span');
+    pad.className = 'ob-soft-pad';
+    const mark = document.createElement('mark');
+    if (softAll) {
+      mark.className = 'ob-soft-all';
+      mark.textContent = input.value;
+    } else {
+      pad.textContent = typed;
+      mark.textContent = ghost;
+    }
+    inner.append(pad, mark);
+    soft.replaceChildren(inner);
+  }
+
+  function setGhost(rest) {
+    ghost = rest;
+    softAll = false;
+    paintSoft();
+  }
+
+  // Like input.select(), without a real selection.
+  function softSelectAll() {
+    ghost = '';
+    softAll = !!input.value;
+    if (softAll) input.setSelectionRange(input.value.length, input.value.length);
+    paintSoft();
+  }
+
+  // The completion becomes text (as when a real selection is collapsed), the
+  // cursor at the end of what was typed unless the key or click moves it.
+  function keepInline() {
+    if (!ghost) return;
+    input.value = typed + ghost;
+    input.setSelectionRange(typed.length, typed.length);
+    setGhost('');
+  }
+
+  // Delete `n` characters before the cursor, without selecting them, in one
+  // step that Ctrl+Z undoes; then one "input" update.
+  function deleteBack(n) {
+    if (n <= 0) return;
+    bulk = true;
+    let ok = true;
+    try {
+      for (let k = 0; k < n && ok; k++) ok = document.execCommand('delete');
+    } finally {
+      bulk = false;
+    }
+    if (!ok) {
+      const end = input.selectionStart;
+      input.setRangeText('', Math.max(0, end - n), end, 'start');
+    }
+    onInput('deleteContentBackward', false);
+  }
+
+  input.addEventListener('scroll', paintSoft);
+  input.addEventListener('blur', paintSoft);
+  input.addEventListener('mousedown', () => {
+    // A click ends the drawn selection, as it would a real one.
+    keepInline();
+    if (softAll) setGhost('');
+  });
+
+  // -------------------------------------------------------------------------
   // Typing
 
   function update({ allowInline }) {
     if (site) {
+      setGhost('');
       selected = 0;
       rows = typed.trim() ? [{ type: 'site', text: typed.trim() }] : [];
       render();
@@ -425,37 +526,36 @@
       return;
     }
     inlineHost = null;
+    let rest = '';
     const m = typed && matchHost(typed);
     if (m) {
-      const rest = m.host.slice(m.typedLen);
+      rest = m.host.slice(m.typedLen);
       if (!rest) inlineHost = m; // typed the whole domain
-      else if (allowInline) {
-        inlineHost = m;
-        input.value = typed + rest;
-        input.setSelectionRange(typed.length, input.value.length);
-      }
+      else if (allowInline) inlineHost = m;
+      else rest = '';
     }
+    setGhost(rest);
     selected = 0;
     rows = typed.trim() ? [defaultRow()] : [];
     render();
     suggest().catch(console.error);
   }
 
-  input.addEventListener('input', (e) => {
+  function onInput(kind, isComposing) {
     typed = input.value;
-    const kind = e.inputType || '';
-    const allowInline = !e.isComposing && !kind.startsWith('delete') && kind !== 'insertFromPaste' &&
-      input.selectionStart === input.value.length;
+    const allowInline = !isComposing && !kind.startsWith('delete') && kind !== 'insertFromPaste' &&
+      input.selectionStart === input.selectionEnd && input.selectionEnd === input.value.length;
     update({ allowInline });
-  });
-
-  function hasInline() {
-    return input.selectionStart < input.selectionEnd && input.selectionEnd === input.value.length &&
-      input.value.length > typed.length;
   }
 
+  input.addEventListener('input', (e) => {
+    if (!bulk) onInput(e.inputType || '', e.isComposing);
+  });
+
+  const hasInline = () => !!ghost;
+
   function acceptInline() {
-    typed = input.value;
+    input.value = typed = typed + ghost;
     input.setSelectionRange(typed.length, typed.length);
     update({ allowInline: false });
   }
@@ -471,6 +571,7 @@
       return;
     }
     input.value = row.type === 'search' ? row.text : display(row.url);
+    setGhost('');
     render();
   }
 
@@ -485,7 +586,7 @@
       if (target.url) await openUrl(target.url, { background: newTab && background });
       else await chrome.search.query(newTab ? { text: target.query, disposition: 'NEW_TAB' } : { text: target.query, tabId });
       if (newTab) {
-        input.select();
+        softSelectAll();
         close();
       } else {
         exitSite();
@@ -512,7 +613,7 @@
       await openUrl(row.url, { background: newTab && background });
     }
     if (newTab) {
-      input.select();
+      softSelectAll();
       close();
     } else if (row.type !== 'search') {
       input.value = typed = '';
@@ -544,28 +645,62 @@
   }
 
   // Ctrl+U: delete from the cursor (or the end of the selection, so a
-  // completion goes too) back to the start. Through execCommand so that
-  // Ctrl+Z brings it back; the "input" event updates the suggestions.
+  // completion goes too) back to the start. Ctrl+Z brings it back.
   function deleteToStart() {
-    const end = input.selectionEnd;
-    if (!end) return;
-    input.setSelectionRange(0, end);
-    if (!document.execCommand('delete')) {
-      input.setRangeText('', 0, end, 'start');
-      input.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }));
+    const end = softAll ? input.value.length : input.selectionEnd;
+    setGhost('');
+    input.setSelectionRange(end, end);
+    deleteBack(end);
+  }
+
+  // Keys on the field drawn as selected (softSelectAll): as on a selection.
+  function softAllKey(e) {
+    const k = e.key;
+    const mod = e.ctrlKey || e.metaKey;
+    const letter = mod && !e.altKey && !e.shiftKey && k.length === 1 ? k.toLowerCase() : '';
+    if (letter === 'c' || letter === 'x') {
+      e.preventDefault();
+      navigator.clipboard.writeText(input.value).catch(console.error);
+      if (letter === 'x') deleteBack(input.value.length);
+      else softAll = false;
+    } else if (letter === 'v' || (!mod && !e.altKey && k.length === 1)) {
+      // Replaced by what is pasted or typed.
+      softAll = false;
+      input.value = '';
+    } else if (!mod && (k === 'Backspace' || k === 'Delete')) {
+      e.preventDefault();
+      deleteBack(input.value.length);
+    } else if (!mod && !e.shiftKey && (k === 'ArrowLeft' || k === 'Home')) {
+      e.preventDefault();
+      input.setSelectionRange(0, 0);
+      setGhost('');
+    } else if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown'].includes(k) &&
+               letter !== 'u') {
+      setGhost(''); // the key does what it does without a selection
     }
+    paintSoft();
   }
 
   clearBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus in the field
   clearBtn.addEventListener('click', () => {
     input.value = typed = '';
     inlineHost = null;
+    setGhost('');
     close();
     input.focus({ preventScroll: true });
   });
 
   input.addEventListener('keydown', (e) => {
     const open = !list.hidden;
+    if (softAll && !e.isComposing) softAllKey(e);
+    if (e.defaultPrevented) return;
+    // Keys that would collapse or extend a real selection keep the completion
+    // as text (ArrowRight, End and Tab accept it: see below).
+    if (ghost && (e.key === 'ArrowLeft' || e.key === 'Home' || (e.shiftKey && e.key === 'ArrowRight') ||
+                  (e.shiftKey && e.key === 'End') || (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey)))) {
+      keepInline();
+      if (e.key === 'ArrowLeft' && !e.shiftKey) e.preventDefault();
+    }
     if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'u') {
       e.preventDefault(); // not View Source
       deleteToStart();
@@ -589,7 +724,7 @@
         if (hasInline() || open) {
           // First, just dismiss the completion and the suggestions.
           e.stopPropagation();
-          if (hasInline()) input.value = typed;
+          setGhost('');
           inlineHost = null;
           close();
         } else {
@@ -629,6 +764,11 @@
         if (e.shiftKey && open && (rows[selected]?.type === 'history' || rows[selected]?.host)) {
           e.preventDefault();
           removeRow(selected);
+        } else if (hasInline()) {
+          // Deletes the completion only, as it would a selected one.
+          e.preventDefault();
+          setGhost('');
+          update({ allowInline: false });
         }
         break;
     }
@@ -663,7 +803,7 @@
   function grabFocus() {
     if (busy() || document.visibilityState !== 'visible') return;
     if (document.activeElement !== input) input.focus({ preventScroll: true });
-    input.select();
+    softSelectAll();
   }
 
   window.addEventListener('focus', grabFocus);
