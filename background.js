@@ -37,14 +37,19 @@ const tabUrl = (tab) => tab.pendingUrl || tab.url || '';
 //            being treated as navigation.
 let managed = null;
 
+// Ids of New Tabs left open until you switch away from them (see onNewTab).
+const LEFT_OPEN_KEY = 'leftOpen';
+let leftOpen = [];
+
 async function load() {
   if (managed) return;
-  const data = await chrome.storage.session.get(STORAGE_KEY);
+  const data = await chrome.storage.session.get([STORAGE_KEY, LEFT_OPEN_KEY]);
   managed = data[STORAGE_KEY] || {};
+  leftOpen = data[LEFT_OPEN_KEY] || [];
 }
 
 function save() {
-  return chrome.storage.session.set({ [STORAGE_KEY]: managed });
+  return chrome.storage.session.set({ [STORAGE_KEY]: managed, [LEFT_OPEN_KEY]: leftOpen });
 }
 
 // Run handlers one at a time so that bursts of tab events
@@ -215,8 +220,11 @@ async function reconcile() {
   await save();
 }
 
-// A New Tab page appeared in a window.
-async function onNewTab(tab) {
+// How long a New Tab can be shown before you may have started typing in it.
+const TYPING_DELAY = 300;
+
+// A New Tab page appeared in a window (`created`: a new tab).
+async function onNewTab(tab, { created = false } = {}) {
   if (isManagedTabId(tab.id) || !isNtpUrl(tabUrl(tab))) return;
   if (!(await isNormalWindow(tab.windowId))) return;
 
@@ -230,6 +238,20 @@ async function onNewTab(tab) {
       await adopt(tab);
       await save();
     }
+    return;
+  }
+
+  // A New Tab that has been on screen long enough to type in: the one the
+  // browser opens at startup, before this service worker is running, or one
+  // opened while it takes its time to wake up. Replacing it would throw away
+  // what you started typing in it (in the browser's address bar, or in the
+  // page). Leave it, with a pinned New Tab in the background, and close it
+  // once you switch away from it (see closeLeftOpen).
+  const now = created && (await chrome.tabs.get(tab.id).catch(() => null));
+  if (now && now.active && now.lastAccessed && Date.now() - now.lastAccessed > TYPING_DELAY) {
+    if (!leftOpen.includes(tab.id)) leftOpen.push(tab.id);
+    if (oldTab) await save();
+    else await ensure(tab.windowId);
     return;
   }
 
@@ -259,12 +281,28 @@ async function onNewTab(tab) {
   await chrome.tabs.remove(tab.id).catch(() => {});
 }
 
+// Close the New Tabs left open (onNewTab) that you switched away from while
+// they still showed the New Tab page; forget those gone or used for a page.
+async function closeLeftOpen() {
+  if (!leftOpen.length) return;
+  const keep = [];
+  for (const id of leftOpen) {
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (!tab || tab.pinned || !isNtpUrl(tabUrl(tab))) continue;
+    if (tab.active) keep.push(id);
+    else await chrome.tabs.remove(id).catch(() => {});
+  }
+  leftOpen = keep;
+  await save();
+}
+
 // A regular tab went to the New Tab page: the "Back" button of an error page
 // shown in a tab with nothing to go back to (e.g. "This site doesn't support
 // a secure connection") loads the New Tab page in it, and going back from a
 // page opened in the pinned tab returns to it. Show the pinned New Tab
 // instead, as for "+".
 async function onNavigatedToNewTab(tabId) {
+  if (leftOpen.includes(tabId)) return; // the New Tab it was opened with
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab && !tab.pinned) await onNewTab(tab);
 }
@@ -315,7 +353,7 @@ chrome.tabs.onCreated.addListener((tab) => {
       if (isManagedTabId(tab.openerTabId)) await chrome.tabs.move(tab.id, { index: -1 }).catch(() => {});
     });
   }
-  run('tab created', () => onNewTab(tab));
+  run('tab created', () => onNewTab(tab, { created: true }));
 });
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
@@ -367,6 +405,8 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) =>
     else await ensure(windowId); // closed by hand: bring it back
   })
 );
+
+chrome.tabs.onActivated.addListener(() => run('tab activated', closeLeftOpen));
 
 // Discarding a tab (Helium hibernating a closed pin) gives it a new id.
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) =>
