@@ -67,14 +67,15 @@
   once and closes any leftover copy.
 - At startup Helium opens its own New Tab (`chrome://newtab`, showing this
   page through the override) as the active tab, besides the restored pinned
-  one. A New Tab that has been on screen over 300 ms when background.js gets
-  to it (startup, slow service-worker wake-up) is left open, so what you
-  started typing in it isn't lost, and closed once you switch away from it.
+  one (hibernated). background.js closes it and shows the pinned tab, which
+  loads it. Leaving it open so that what you started typing in it isn't lost
+  was tried (1.9.2) and dropped: the extra tab is unwanted, and closing it
+  closed the window (only a hibernated pin left), so it quit the browser.
   To test startup, the extension must be installed as unpacked in the
   profile (`extensions.settings` in `Default/Preferences`, location 4):
-  extensions from `--load-extension` miss the startup tab events. Chromium
-  keeps running a cached service worker after background.js changes in a
-  profile; use a fresh one.
+  extensions from `--load-extension` miss the startup tab events. Headless
+  Helium doesn't open the startup New Tab. Chromium keeps running a cached
+  service worker after background.js changes in a profile; use a fresh one.
 - Reproduce Picture-in-Picture in tests with
   `documentPictureInPicture.requestWindow()` after a click, in Helium itself
   (`/opt/helium-browser-bin/helium`, headless works).
