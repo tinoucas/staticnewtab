@@ -86,11 +86,14 @@
   location.href): those are sent as cross-site requests without SameSite=Strict
   cookies. Searches open the chosen engine's URL with `openUrl()` too;
   chrome.search.query (option "Browser default") takes seconds in Helium.
-- Test with Playwright: `playwright-core` (no bundled browser) is installed
-  in `~/hacks/playwright`; from a script elsewhere, load it with
-  `createRequire('/home/tinou/hacks/playwright/')('playwright-core')`. Launch
-  Helium itself (`executablePath: '/opt/helium-browser-bin/helium'`, headless
-  works) with `chromium.launchPersistentContext`, loading the extension with
-  `--disable-extensions-except` / `--load-extension`, and drive tabs through
-  the service worker (`chrome.tabs.*`). Keep test scripts out of the repo;
-  `~/hacks/playwright/staticnewtab-smoke.mjs` is a working example.
+- Test with Playwright: `playwright-core` (no bundled browser) isn't installed
+  permanently; install it in a temporary directory outside the repo
+  (`npm install --prefix <dir> playwright-core`) and load it from the script
+  with `createRequire('<dir>/')('playwright-core')`. Launch Helium itself
+  (`executablePath: '/opt/helium-browser-bin/helium'`, headless works) with
+  `chromium.launchPersistentContext` and a fresh profile directory, loading the
+  extension with `--disable-extensions-except` / `--load-extension`. Get the
+  extension's id from the service worker's URL, open
+  `chrome-extension://<id>/newtab.html`, and drive tabs and settings through
+  the service worker (`chrome.tabs.*`, `chrome.storage.local`). Keep test
+  scripts out of the repo.
