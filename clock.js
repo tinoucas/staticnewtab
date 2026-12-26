@@ -1,4 +1,5 @@
-// Static New Tab — optional clock (hours:minutes) above the address bar.
+// Static New Tab — optional clock (hours:minutes, with the date in small
+// under it) above the address bar.
 // Setting in chrome.storage.local "clock": { show, hour12 }; off by default,
 // and the format defaults to the locale's (Edit → Clock…).
 
@@ -11,6 +12,7 @@
   const formatSelect = document.getElementById('clock-format');
 
   const localeHour12 = !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
+  const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   let settings = { show: false, hour12: localeHour12 };
   let timer = 0;
 
@@ -18,13 +20,16 @@
     const now = new Date();
     const h = now.getHours();
     const mm = String(now.getMinutes()).padStart(2, '0');
+    const date = document.createElement('div');
+    date.className = 'clock-date';
+    date.textContent = dateFormat.format(now);
     if (settings.hour12) {
       const ampm = document.createElement('span');
       ampm.className = 'clock-ampm';
       ampm.textContent = h < 12 ? 'AM' : 'PM';
-      clock.replaceChildren(`${h % 12 || 12}:${mm}`, ampm);
+      clock.replaceChildren(`${h % 12 || 12}:${mm}`, ampm, date);
     } else {
-      clock.replaceChildren(`${String(h).padStart(2, '0')}:${mm}`);
+      clock.replaceChildren(`${String(h).padStart(2, '0')}:${mm}`, date);
     }
   }
 
